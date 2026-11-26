@@ -80,8 +80,8 @@ export default function SystemHealthBar({ health, summary }) {
       mainValue: `${health.rabbitmq?.queueReady ?? 0} ready`,
       mainLabel: 'Antrean Pesan',
       subInfo: `${health.rabbitmq?.queueUnacked ?? 0} unack • ${health.rabbitmq?.dlqCount ?? 0} DLQ`,
-      isError: health.rabbitmq?.status !== 'UP' || (health.rabbitmq?.dlqCount ?? 0) > 0,
-      highlightBadge: (health.rabbitmq?.dlqCount ?? 0) > 0 ? 'DLQ Alert' : null,
+      isError: health.rabbitmq?.status !== 'UP' || (health.rabbitmq?.dlqCount ?? 0) > 0 || (health.rabbitmq?.queueReady ?? 0) > 20,
+      highlightBadge: (health.rabbitmq?.dlqCount ?? 0) > 0 ? 'DLQ Alert' : (health.rabbitmq?.queueReady ?? 0) > 20 ? 'Antrean Padat' : null,
     },
     {
       id: 'redis',

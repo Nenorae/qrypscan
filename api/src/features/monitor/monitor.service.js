@@ -205,13 +205,14 @@ async function probeRabbitMQ() {
       }
     }
 
+    const isDegraded = dlqCount > 0 || queueReady > 20;
     return {
-      status: "UP",
+      status: isDegraded ? "DEGRADED" : "UP",
       latencyMs,
       queueReady,
       queueUnacked,
       dlqCount,
-      error: null,
+      error: dlqCount > 0 ? `${dlqCount} pesan di DLQ` : queueReady > 20 ? `Antrean menumpuk (${queueReady} pesan ready)` : null,
     };
   } catch (err) {
     return {
