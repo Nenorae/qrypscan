@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { gql, useMutation } from '@apollo/client';
 import Link from 'next/link';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { atomOneDark, atomOneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import { useTheme } from '../context/ThemeContext';
 import { ethers } from 'ethers';
 import { useRouter } from 'next/router';
@@ -112,7 +112,7 @@ function SourceCodeViewer({ sourceFiles }) {
         return <p>Kode sumber tidak tersedia.</p>;
     }
 
-    const codeTheme = theme === 'dark' ? atomOneDark : atomOneLight;
+    const codeTheme = theme === 'dark' ? oneDark : oneLight;
     const customHighlighterStyle = {
         borderRadius: "0.375rem",
         padding: "1rem",

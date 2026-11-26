@@ -6,3 +6,4 @@ export * from './contract.js';
 export * from './token.js';
 export * from './proxy.js';
 export * from './log.js';
+export * from './ezsign.js';

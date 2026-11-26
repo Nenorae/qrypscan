@@ -1,23 +1,17 @@
-// File: frontend/lib/api.js
-
 import { ApolloClient, InMemoryCache, HttpLink } from "@apollo/client";
 
-// [DEBUG] Tampilkan variabel env mentah dari Next.js
-console.log(
-  "[DEBUG] process.env.NEXT_PUBLIC_GRAPHQL_API_URL:",
-  process.env.NEXT_PUBLIC_GRAPHQL_API_URL
-);
-
-// Pastikan Anda sudah menambahkan variabel ini di file .env di root proyek
-const API_URL =
-  process.env.NEXT_PUBLIC_GRAPHQL_API_URL ||
-  "http://100.92.191.4:4000/graphql";
-
-// [DEBUG] Tampilkan URL final yang akan digunakan oleh Apollo Client
-console.log("[DEBUG] Final API_URL used:", API_URL);
+const getApiUrl = () => {
+  if (process.env.NEXT_PUBLIC_GRAPHQL_API_URL) {
+    return process.env.NEXT_PUBLIC_GRAPHQL_API_URL;
+  }
+  if (typeof window !== "undefined" && window.location.hostname) {
+    return `http://${window.location.hostname}:4000/graphql`;
+  }
+  return "http://localhost:4000/graphql";
+};
 
 const httpLink = new HttpLink({
-  uri: API_URL,
+  uri: getApiUrl(),
 });
 
 const client = new ApolloClient({

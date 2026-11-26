@@ -21,8 +21,10 @@ export async function saveTransaction(client, tx, blockTimestampISO) {
       return numVal > 0 ? numVal.toString() : "21000";
     };
 
-    // Penanganan khusus untuk transaction_index
-    const transactionIndex = tx.transactionIndex !== undefined && tx.transactionIndex !== null ? tx.transactionIndex : 0; // Nilai default valid
+    // Penanganan khusus untuk transaction_index (kompatibel ethers v5 & v6)
+    const transactionIndex = tx.index !== undefined && tx.index !== null 
+      ? tx.index 
+      : (tx.transactionIndex !== undefined && tx.transactionIndex !== null ? tx.transactionIndex : 0);
 
     const values = [
       tx.hash,
@@ -31,7 +33,7 @@ export async function saveTransaction(client, tx, blockTimestampISO) {
       tx.from,
       tx.to || null,
       tx.value ? tx.value.toString() : "0", // value_wei
-      safeGasValue(tx.gas), // gas_limit (dengan penanganan khusus)
+      safeGasValue(tx.gasLimit || tx.gas), // gas_limit (dengan penanganan khusus)
       tx.gasPrice ? tx.gasPrice.toString() : "0", // gas_price
       transactionIndex,
       tx.nonce ? tx.nonce.toString() : "0", // nonce
@@ -58,13 +60,16 @@ export async function updateTransactionReceipt(client, receipt) {
       WHERE tx_hash = $3;
     `;
 
-    const values = [receipt.gasUsed.toString(), receipt.status, receipt.transactionHash];
+    const txHash = receipt.hash || receipt.transactionHash;
+    const isSuccess = receipt.status === 1 || receipt.status === true || receipt.status === "0x1";
+    const values = [receipt.gasUsed ? receipt.gasUsed.toString() : "0", isSuccess, txHash];
 
     await client.query(query, values);
-    // console.log(`✅ Receipt untuk tx ${receipt.transactionHash} diperbarui.`);
+    // console.log(`✅ Receipt untuk tx ${txHash} diperbarui.`);
     return true;
   } catch (error) {
-    console.error(`❌ Gagal memperbarui receipt tx ${receipt.transactionHash}:`, error);
+    const txHash = receipt.hash || receipt.transactionHash;
+    console.error(`❌ Gagal memperbarui receipt tx ${txHash}:`, error);
     throw error;
   }
 }

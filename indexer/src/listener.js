@@ -2,9 +2,10 @@
 
 import { ethers } from "ethers";
 import { getDbPool } from "./db/connect.js";
-import { processBlock, saveContract } from "./db/queries/index.js";
+import { processBlock, saveContract, saveRawLog, updateTransactionReceipt } from "./db/queries/index.js";
 import { processTransactionLog } from "./tokenProcessor.js";
 import { processProxyUpgradeLog, processPossibleProxyUpgradeTransaction } from "./proxyProcessor.js";
+import { processEzSignAuditEventLog } from "./ezsignProcessor.js";
 
 export async function startListener() {
   const BESU_WS_URL = process.env.BESU_WS_URL;
@@ -38,20 +39,26 @@ export async function startListener() {
             const receipt = await provider.getTransactionReceipt(tx.hash);
             let upgradeFoundInLogs = false;
             if (receipt) {
+              // Update receipt (gas_used, status)
+              await updateTransactionReceipt(client, receipt);
+
               // Check for contract creation
               if (tx.to === null && receipt.contractAddress) {
                 await saveContract(client, receipt, tx, blockWithTxs.timestamp, provider);
               }
 
-              // Process all logs for token transfers and proxy upgrades
+              // Process all logs for token transfers, proxy upgrades, and EzSign audit events
               if (receipt.logs) {
                 for (const log of receipt.logs) {
+                  // Menyimpan raw log
+                  await saveRawLog(client, log, blockWithTxs.timestamp);
                   // Pass the DB client to ensure all log processing is in the same transaction
                   await processTransactionLog(log, blockWithTxs.timestamp, provider, client);
                   const result = await processProxyUpgradeLog(log, blockWithTxs.timestamp, provider, client);
                   if (result && result.success) {
                     upgradeFoundInLogs = true;
                   }
+                  await processEzSignAuditEventLog(log, blockWithTxs.timestamp, client);
                 }
               }
               // New fallback logic: If no upgrade was found in logs, try decoding the transaction directly

@@ -14,6 +14,9 @@ function getDbPool() {
     pool = new Pool({
       // Lebih bersih menggunakan satu connection string dari config
       connectionString: config.db.connectionString,
+      max: config.db.max || 20,
+      idleTimeoutMillis: config.db.idleTimeoutMillis || 30000,
+      connectionTimeoutMillis: config.db.connectionTimeoutMillis || 5000,
     });
 
     pool.on("error", (err) => {

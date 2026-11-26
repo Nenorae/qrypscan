@@ -21,7 +21,14 @@ DROP TABLE IF EXISTS verified_contracts CASCADE;
 DROP FUNCTION IF EXISTS validate_ethereum_address(TEXT);
 DROP FUNCTION IF EXISTS validate_transaction_integrity();
 DROP FUNCTION IF EXISTS update_updated_at_column();
+DROP FUNCTION IF EXISTS ezsign.purge_expired_audit_log_cache() CASCADE;
 DROP ROLE IF EXISTS blockchain_reader;
 DROP ROLE IF EXISTS blockchain_writer;
+DROP TABLE IF EXISTS ezsign.identity_mappings CASCADE;
+DROP TABLE IF EXISTS ezsign.audit_log_cache CASCADE;
+DROP TABLE IF EXISTS public.ezsign_audit_events CASCADE;
+DROP SCHEMA IF EXISTS ezsign CASCADE;
+DROP ROLE IF EXISTS ezsign_writer;
+DROP ROLE IF EXISTS ezsign_reader;
 
 \echo ''🧹 All existing QrypScan objects dropped successfully.''
