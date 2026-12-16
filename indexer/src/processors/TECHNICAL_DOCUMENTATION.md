@@ -1,59 +1,58 @@
 # Dokumentasi Teknis: Indexer Processors
 
-Modul ini berisi logika inti untuk menginterpretasikan data mentah dari blockchain (logs & transactions) menjadi informasi terstruktur di database. Modul ini terbagi menjadi dua domain utama: **Token Processing** dan **Proxy Processing**.
+Modul ini berisi logika inti untuk menginterpretasikan data mentah dari blockchain (logs & transactions) menjadi informasi terstruktur di database TimescaleDB. Modul ini terbagi menjadi tiga domain utama: **Token Processing**, **Proxy Processing**, dan **EzSign Audit Event Processing**.
 
 ---
 
-## 1. Modul Pemrosesan Token (`/processors/token*`)
+## 1. Modul Pemrosesan Token (`processors/token*`)
 
 Indexer mendukung pemrosesan token multi-standar (ERC20, ERC721, ERC1155) dengan mekanisme caching performa tinggi.
 
 ### A. Alur Kerja Utama (`tokenMain.js`)
-- **Deteksi Standar**: Menggunakan `tokenUtils.detectTokenStandard` untuk menentukan tipe token berdasarkan signature topik log dan jumlah topik (misal: 3 topik untuk ERC20 Transfer, 4 topik untuk ERC721 Transfer).
-- **Orkestrasi**: Memanggil sub-processor yang sesuai (`processERC20Transfer`, `processERC721Transfer`, atau `processERC1155Transfer`).
-- **Idempotensi**: Mengecek keberadaan log di database sebelum memproses untuk mencegah data duplikat.
+- **Deteksi Standar:** `tokenUtils.detectTokenStandard` menentukan tipe token berdasarkan signature topik log dan jumlah topik (3 topik untuk ERC20 Transfer, 4 topik untuk ERC721 Transfer).
+- **Orkestrasi:** Memanggil sub-processor yang sesuai (`processERC20Transfer`, `processERC721Transfer`, atau `processERC1155Transfer`).
+- **Idempotensi:** Mengecek keberadaan log di database sebelum memproses untuk mencegah data duplikat.
 
 ### B. Manajemen Metadata & Caching (`tokenMetadata.js`, `tokenCache.js`)
-- **Hybrid Metadata Retrieval**: Mencari metadata di cache memori -> database -> blockchain (via RPC).
-- **Blockchain Fetching**: Jika token baru ditemukan, indexer memanggil fungsi `name()`, `symbol()`, dan `decimals()` secara paralel menggunakan `Promise.allSettled`.
-- **Cache TTL**: Metadata disimpan di memori selama 30 menit (`CACHE_TTL`) untuk mengurangi beban query database dan RPC.
+- **Hybrid Metadata Retrieval:** Cache memori (`CACHE_TTL` 30 menit) → database → RPC (`name()`, `symbol()`, `decimals()` paralel via `Promise.allSettled`).
 
 ### C. Penanganan Standar Token (`tokenTransfers.js`)
-- **ERC20**: Mengekstrak `value` dan menghitung jumlah *human-readable* berdasarkan desimal token.
-- **ERC721**: Mengekstrak `tokenId` dan mencoba mengambil `tokenURI` sebagai metadata tambahan.
-- **ERC1155**: Menangani event `TransferSingle` dan `TransferBatch`. Pada `TransferBatch`, log tunggal dipecah menjadi beberapa entri di database sesuai jumlah ID token yang ditransfer.
+- **ERC20**, **ERC721** (`tokenId` + `tokenURI`), dan **ERC1155** (`TransferSingle` & `TransferBatch`).
 
 ---
 
-## 2. Modul Pemrosesan Proxy (`/processors/proxy*`)
+## 2. Modul Pemrosesan Proxy (`processors/proxy*`)
 
-Indexer memiliki sistem canggih untuk mendeteksi dan melacak perubahan implementasi pada kontrak proxy.
+### A. Sistem Deteksi Lanjutan (`processors/proxyDetection/`)
+- Pemeriksaan storage slot EIP-1967 (`IMPLEMENTATION_SLOT`, `ADMIN_SLOT`, `BEACON_SLOT`) & legacy, pattern matching bytecode, deteksi opcode `DELEGATECALL`, serta resolusi Beacon Proxy on-chain.
 
-### A. Sistem Deteksi Lanjutan (`/processors/proxyDetection/`)
-Sistem menggunakan pendekatan heuristik berlapis:
-1. **Storage Slot Check**: Memeriksa slot standar EIP-1967 (`IMPLEMENTATION_SLOT`, `ADMIN_SLOT`, `BEACON_SLOT`) dan slot legacy (OpenZeppelin, Compound).
-2. **Bytecode Pattern Matching**: Membandingkan bytecode kontrak dengan pola regex yang dikenal (misal: pola EIP-1167 Minimal Proxy atau UUPS fallback).
-3. **Behavioral Analysis**: Mendeteksi keberadaan opcode `DELEGATECALL` (0xf4) sebagai indikator dasar proxy.
-4. **Beacon Resolution**: Jika terdeteksi Beacon Proxy, indexer akan melakukan panggilan on-chain ke beacon tersebut untuk mendapatkan alamat implementasi aktual.
-
-### B. Decoding Transaksi Admin (`proxyDecoder.js`)
-- Menggunakan `ProxyAdminTransactionDecoder` untuk membedah input data transaksi yang ditujukan ke kontrak `ProxyAdmin`.
-- Mampu mengidentifikasi pemanggilan fungsi `upgrade`, `upgradeAndCall`, dan `changeProxyAdmin` untuk mengetahui target proxy yang dimodifikasi meskipun event log tidak secara eksplisit menyebutkan alamat proxy (terutama pada pola Transparent Proxy).
-
-### C. Pemrosesan Log Upgrade (`proxyMain.js`)
-- Memproses log `Upgraded`, `DiamondCut`, dan `BeaconUpgraded`.
-- Melacak riwayat upgrade di tabel `proxy_upgrades` dan memperbarui state terkini di tabel `contracts`.
+### B. Decoding Transaksi Admin (`proxyDecoder.js`) & Log Upgrade (`proxyMain.js`)
+- `ProxyAdminTransactionDecoder` membedah input data transaksi `upgrade`, `upgradeAndCall`, dan `changeProxyAdmin`; `proxyMain.js` memproses `Upgraded`, `DiamondCut`, dan `BeaconUpgraded` ke `proxy_upgrades` dan `contracts`.
 
 ---
 
-## 3. Statistik & Monitoring (`tokenStats.js`, `proxyStats.js`)
-Kedua domain memiliki sistem pelacakan internal untuk memantau kesehatan operasional:
-- **Metrics**: Menghitung total log yang diproses, tingkat keberhasilan (*success rate*), *cache hit rate*, dan jumlah token/proxy baru yang ditemukan.
-- **Uptime**: Mencatat durasi operasional sejak inisialisasi modul.
+## 3. Modul Pemrosesan Event Audit EzSign (`processors/ezsignEventProcessor.js`)
+
+Modul khusus untuk mendekode event smart contract ekosistem EzSign dan menutup loop observabilitas siklus status antrean:
+
+### A. Event ABI yang Didukung (`EZSIGN_EVENT_ABI` & `EZSIGN_TOPIC_HASHES`)
+Menggunakan `ethers.Interface` untuk mencocokkan `topic0` dan mendekode 4 event resmi:
+1. `LogSaved(bytes32 indexed auditId, bytes32 indexed userHash, bytes32 dataHash, address indexed guarantor, uint256 nonce, uint64 timestamp, string contractVersion)`
+2. `AuditRecordCreated(bytes32 indexed auditId, bytes32 indexed userHash, bytes32 dataHash, address indexed recordedBy, uint64 recordedAt)`
+3. `AuditRecordRevoked(bytes32 indexed auditId, bytes32 indexed userHash, address indexed revokedBy, string reason, uint64 revokedAt)`
+4. `BatchLogSaved(uint256 count, address indexed worker, uint64 timestamp, string contractVersion)`
+
+### B. Filter Alamat Kontrak (`isEzSignContract`)
+Memastikan log hanya diproses apabila berasal dari alamat kontrak terdaftar di `.env`: `EZSIGN_PROXY_ADDRESS`, `AUDIT_RECORD_LEDGER_ADDRESS`, atau `SMART_CONTRACT_ADDRESS` (perbandingan case-insensitive).
+
+### C. Alur Pemrosesan & Penutupan Loop Status (`processEzSignAuditEventLog`)
+1. Validasi `topics` → cocokkan `topic0` di `EZSIGN_TOPIC_HASHES` → validasi `isEzSignContract(log.address)` → parse log dengan `ezsignInterface.parseLog`.
+2. Simpan baris terdekode ke hypertable `public.ezsign_audit_events` melalui `saveEzSignAuditEvent(client, eventPayload)` (idempoten `ON CONFLICT DO NOTHING`).
+3. **Konfirmasi Cache Off-Chain:** Menjalankan `UPDATE ezsign.audit_log_cache SET status = 'CONFIRMED', block_number = $1, confirmed_at = NOW(), updated_at = NOW() WHERE LOWER(tx_hash) = LOWER($2) AND status != 'CONFIRMED'`.
+4. Memperbarui statistik memori `ezsignProcessingStats` (`getEzsignStats()`, `resetEzsignStats()`).
 
 ---
 
-## Standar Teknis
-1. **Concurrency Control**: Pemrosesan batch menggunakan batas konkurensi (default: 5) untuk mencegah lonjakan beban pada node RPC.
-2. **Exponential Backoff**: Mekanisme retry otomatis pada kegagalan panggilan RPC dengan jeda waktu yang meningkat secara eksponensial.
-3. **Data Integrity**: Selalu memvalidasi format alamat Ethereum menggunakan `ethers.isAddress` sebelum melakukan operasi database atau on-chain.
+## 4. Statistik & Standar Teknis (`tokenStats.js`, `proxyStats.js`)
+1. **Concurrency Control & Backoff:** Batas konkurensi batch (default 5) dengan exponential backoff untuk panggilan RPC.
+2. **Data Integrity & Zero-PII:** Validasi format EVM via `ethers.isAddress`; payload event EzSign hanya memproses `userHash` pseudonim dan `dataHash` tanpa menyentuh PII.

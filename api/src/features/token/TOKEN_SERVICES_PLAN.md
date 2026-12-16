@@ -1,5 +1,10 @@
 # Rencana Pengembangan Fitur Token Lanjutan
 
+> [!NOTE]
+> **Status Implementasi Aktual (Diverifikasi 2026-12-16):**
+> - ✅ **Sudah Diimplementasikan:** Query `tokenAsset(address: String!): TokenAsset` (`token.schema.js`, `token.resolver.js`, `token.service.js`, `token.model.js`) membaca metadata statis dari tabel `public.tokens` dan mengecek aset logo PNG lokal di `api/src/tokenAsset/image/<address>.png` (disajikan oleh Express di `/images/<filename>` melalui `api/src/core/routes.js`). Aset saat ini mencakup `rupiah-digital.png`.
+> - ⬜ **Belum Diimplementasikan:** Seluruh rencana lanjutan pada dokumen ini — yakni query `discoverTokens` (`getAllTokens()`), query `getAddressTokenBalances(address)` (panggilan RPC `balanceOf`), file `api/src/core/blockchain.js`, serta dependensi `ethers` pada `api/package.json` — **belum ada** di codebase `api/src/features/token/`. Saldo IDRT real-time di aplikasi `qrypta` saat ini dibaca langsung oleh klien dari RPC Besu (`erc20_service.dart`).
+
 Dokumen ini menguraikan rencana teknis untuk mengimplementasikan dua layanan token baru:
 1.  **Layanan Discover**: Menyediakan daftar semua token yang terindeks untuk fitur penemuan di dompet.
 2.  **Layanan Saldo Token**: Menampilkan semua token yang dimiliki oleh alamat tertentu beserta jumlah saldonya.

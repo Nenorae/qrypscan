@@ -1,69 +1,61 @@
 # Dokumentasi Teknis: Frontend Components Module
 
-Dokumen ini merinci arsitektur dan implementasi komponen antarmuka pengguna pada repositori `frontend/components`. Frontend dibangun menggunakan **Next.js**, **Apollo Client** (GraphQL), **Tailwind CSS**, dan **Ethers.js** untuk interaksi blockchain.
+Dokumen ini merinci arsitektur dan implementasi komponen antarmuka pengguna pada `qrypscan/frontend/components/`.
 
 ---
 
-## 1. Komponen Inti Kontrak (`/ContractDetails.js`, `/ContractInteractor.js`)
+## 1. Navigasi & Pencarian (`layout/Header.js`, `layout/Footer.js`, `SearchBar.js`)
 
-Komponen-komponen ini menangani visualisasi data kontrak pintar dan interaksi langsung dengan fungsi-fungsinya.
+### A. `layout/Header.js`
+- Menampilkan menu navigasi utama: `Home` (`/`), `Blocks` (`/blocks`), `Transactions` (`/transactions`), `Contracts` (`/contracts`), **`EzSign Audits`** (`/audits`, lengkap dengan badge `Verified` dan highlight aktif pada seluruh rute `/audit*`), serta **`⚡ Monitor`** (`/monitor`).
+- Menyediakan menu dropdown responsif untuk perangkat mobile serta sakelar tema Dark/Light yang terhubung ke `ThemeContext`.
 
-### A. `ContractDetails.js`
-Komponen ini bertindak sebagai orkestrator utama untuk halaman detail kontrak.
-- **State Management**: Menangani tab navigasi (Contract, Transactions, Read/Write).
-- **Proxy Handling**: Menyertakan `ProxyInfoBanner` yang secara dinamis menampilkan tautan ke alamat implementasi jika kontrak terdeteksi sebagai proxy.
-- **Verification Support**: 
-    - `VerifiedInfo`: Menampilkan kode sumber via `SourceCodeViewer` dan antarmuka interaksi.
-    - `UnverifiedInfo`: Menyediakan instruksi verifikasi via Hardhat dan form `ProxyVerificationForm` untuk menautkan proxy secara manual.
-- **Mutation**: Menggunakan `VERIFY_PROXY_MUTATION` untuk mengirimkan data penautan proxy ke backend.
-
-### B. `ContractInteractor.js`
-Menyediakan antarmuka untuk memanggil fungsi *Read* (view/pure) dan *Write* pada kontrak.
-- **Provider Logic**: 
-    - Fungsi *Read* menggunakan `JsonRpcProvider` statis untuk performa cepat tanpa perlu koneksi dompet.
-    - Fungsi *Write* menggunakan `BrowserProvider` (MetaMask) untuk otorisasi transaksi.
-- **Dynamic Form Generation**: Mengiterasi fragment ABI untuk menghasilkan input field sesuai tipe data Solidity (address, uint256, dll).
-- **Payable Handling**: Mendeteksi fungsi `payable` dan menambahkan input field tambahan untuk nilai ETH yang akan dikirim.
+### B. `SearchBar.js`
+Mendukung pencarian cerdas multi-entitas dengan dropdown kategori (`all`, `audit`, `user`, `correlation`):
+1. **Kategori Eksplisit:** `audit` → `/audit/[query]`; `user` → `/audit/user/[query]`.
+2. **Deteksi UUID / Correlation ID:** Regex UUID v1–v5, prefiks `e2e-`/`load-`, atau string bertanda `-` non-`0x` → `/audit/[query]`.
+3. **Alamat EVM (42 karakter `0x...`):** → `/address/[address]`.
+4. **Hash 66 karakter (`0x...`):** Kontekstual — mengarah ke `/audit/[hash]` apabila pengguna berada di rute `/audit*`, atau `/tx/[hash]` pada rute lainnya.
+5. **Nomor Blok (`/^\d+$/`):** → `/block/[number]`.
 
 ---
 
-## 2. Visualisasi Data & Navigasi (`/SourceCodeViewer.js`, `/TransactionList.js`)
+## 2. Komponen Portal Audit EzSign (`LatestAuditEvents.js` & `ezsign/`)
 
-### A. `SourceCodeViewer.js`
-- **Multi-file Support**: Mengelola tampilan banyak file sumber kontrak (biasanya dari Standard JSON Input).
-- **Syntax Highlighting**: Menggunakan `react-syntax-highlighter` dengan tema yang sinkron terhadap `ThemeContext` (Dark/Light mode).
+### A. `LatestAuditEvents.js`
+- Ditampilkan di kolom ke-3 beranda (`pages/index.js`).
+- Menggunakan `useQuery(GET_LATEST_AUDIT_EVENTS, { pollInterval: 4000 })` untuk menampilkan 6 peristiwa audit terbaru (`AuditRecordCreated`, `LogSaved`, `AuditRecordRevoked`) dengan tautan menuju `/audit/[id]`, `/audit/user/[userHash]`, `/block/[blockNumber]`, serta `/audits`.
 
-### B. `TransactionList.js`
-- **Contextual Query**: Mengambil daftar transfer token khusus untuk kontrak tertentu menggunakan query `transactionsByContractAddress`.
-- **Formatting**: Melakukan pemotongan (*truncation*) hash dan alamat untuk menjaga tampilan tabel tetap bersih pada layar kecil.
-
----
-
-## 3. Komponen Dashboard & Real-time (`/LatestBlocks.js`, `/LatestTransactions.js`)
-
-- **Polling Strategy**: Kedua komponen ini menggunakan fitur `pollInterval: 4000` dari Apollo Client untuk memperbarui data secara otomatis setiap 4 detik tanpa *page reload*.
-- **Visual Feedback**: Menyediakan indikator *loading* dan *error state* yang konsisten.
-- **Time Formatting**: `LatestBlocks` menyertakan utilitas `timeAgo` untuk menghitung waktu relatif sejak blok ditambang.
+### B. Utilitas Bersama (`components/ezsign/`)
+- **`CopyButton.js`:** Tombol salin clipboard (`navigator.clipboard.writeText`) dengan `e.stopPropagation()` dan indikator `"Tersalin!"` selama 2 detik.
+- **`EventBadge.js`:** Badge status berwarna deterministik untuk `AuditRecordCreated` (Emerald), `LogSaved` (Indigo), dan `AuditRecordRevoked` (Rose).
+- **`formatters.js`:** Menyediakan `formatTimeAgo` (dukungan epoch detik/ms maupun ISO-8601), `formatDateFull` (format lokal `id-ID`), dan `truncateHash`.
 
 ---
 
-## 4. Utilitas Pencarian & Tata Letak (`/SearchBar.js`, `/layout/`)
+## 3. Komponen Monitoring Terpadu (`components/monitor/`)
 
-### A. `SearchBar.js`
-Mengimplementasikan logika *intelligent routing* berbasis pola input:
-1. **Address (42 chars)**: Mengarahkan ke `/address/[address]`.
-2. **Transaction Hash (66 chars)**: Mengarahkan ke `/tx/[hash]`.
-3. **Block Number (Numeric only)**: Mengarahkan ke `/block/[number]`.
-- **Validation**: Menggunakan regex `^\d+$` untuk memastikan input nomor blok murni angka sebelum melakukan *routing*.
+### A. `SystemHealthBar.js`
+- Merender 6 kartu status subsistem: `⛓️ Besu RPC` (block height, peers, latensi), `🔐 Vault KMS` (`UNSEALED`/status), `📨 RabbitMQ` (`queueReady`, `queueUnacked`, `dlqCount`, highlight `DLQ Alert` / `Antrean Padat`), `💾 Redis Nonce`, `⚙️ TX-Worker` (detak jantung terakhir), dan `🌐 Middleware` (Fastify `/health`).
+- Merender pita ringkasan (*summary ribbon*): `Sync Lag` (`SYNCED`/`LAGGING`/`STALE`/`UNKNOWN`), agregat `Pipeline 24h` (`confirmed`, `queued + submitted`, `failed`, `stuck`), `Avg E2E` ms, serta badge sumber telemetri (`⚡ Cache (4s)` vs `🔄 Probe Riil`).
 
-### B. `layout/Header.js` & `Footer.js`
-- **Theme Integration**: `Header.js` terintegrasi dengan `ThemeContext` untuk menyediakan sakelar mode gelap/terang.
-- **Responsive Design**: Menggunakan Tailwind CSS untuk memastikan navigasi tetap fungsional di perangkat seluler.
+### B. `PipelineStepper.js`
+- Merender visualisasi stepper 3 tahap (`Antrean` → `Eksekusi` → `On-Chain`) per baris transaksi.
+- Memetakan `errorStage` ke posisi langkah yang gagal (`MIDDLEWARE_*` → step 0, `WORKER_*` → step 1, `INDEXER_*` → step 2) serta animasi amber untuk status `isStuck`.
+
+### C. `ErrorInspectorDrawer.js`
+- Panel slide-over diagnostik (mendukung tombol `Escape`) untuk memeriksa rincian transaksi `audit_log_cache`: status, `PipelineStepper`, `correlationId`, `clientType`, `durationMs`, kotak `Tahap Gagal` + `Pesan Error Teknis` + rekomendasi perbaikan CLI (`ERROR_STAGE_HINTS`), timeline vertikal (`Queued` → `Submitted` → `Confirmed`), serta `userHash`, `txHash`, `blockNumber`, dan `targetQueue`.
+- Seluruh string perintah CLI pada `ERROR_STAGE_HINTS` telah dibersihkan dari IP loopback mentah menjadi placeholder env-aware (`${VAULT_ADDR:-<VAULT_INTERNAL_URL>}`, `${BESU_RPC_URL:-https://besu.nenorae.my.id}`, `BESU_WS_URL`).
 
 ---
 
-## Standar Teknis & Integrasi
-1. **GraphQL Integration**: Semua komponen data-driven menggunakan `useQuery` atau `useMutation` dari `@apollo/client`.
-2. **Theming**: Konsistensi warna menggunakan utility classes Tailwind (`dark:bg-gray-800`, `dark:text-gray-100`) yang merespon perubahan state pada `ThemeContext`.
-3. **Blockchain Interaction**: Penggunaan `ethers.js` versi 6 untuk parsing ABI dan enkapsulasi logika transaksi on-chain.
-4. **Link Optimization**: Penggunaan komponen `Link` dari Next.js untuk navigasi antar halaman yang cepat (client-side routing).
+## 4. Komponen Explorer Umum & Catatan Teknis
+
+### A. Dashboard Explorer (`LatestBlocks.js`, `LatestTransactions.js`)
+- Menggunakan `pollInterval: 4000` untuk pembaruan blok dan transaksi terbaru di beranda.
+
+### B. Komponen Kontrak (`ContractDetails.js`, `ContractInteractor.js`, `SourceCodeViewer.js`, `TransactionList.js`)
+- `ContractDetails.js`: Orkestrator tab kontrak, `ProxyInfoBanner`, `VerifiedInfo`, dan `UnverifiedInfo`.
+- `ContractInteractor.js`: Form interaksi Read/Write ABI via `ethers` v6.
+- `SourceCodeViewer.js` & `TransactionList.js`: Penampil kode multi-file dan daftar transaksi kontrak.
+- **Catatan Transparansi (Temuan di Luar Portal Audit):** `ContractDetails.js` (`L331, L343, L344` pada contoh snippet `hardhat.config.js`) dan `ContractInteractor.js` (`L117` pada `JsonRpcProvider` fungsi Read) masih memuat alamat pengembangan lama `http://100.92.191.4:*`.

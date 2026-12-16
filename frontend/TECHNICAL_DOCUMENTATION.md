@@ -1,69 +1,52 @@
 # Dokumentasi Teknis: Frontend Core & Pages
 
-Dokumen ini merinci infrastruktur inti dan logika halaman pada repositori `frontend`. Frontend ini dirancang menggunakan **Next.js** dengan fokus pada **Server-Side Rendering (SSR)** untuk data blockchain yang konsisten dan performa SEO yang optimal.
+Dokumen ini merinci infrastruktur inti dan seluruh halaman pada `qrypscan/frontend` (Next.js `14.2.5`, React 18, Apollo Client, Tailwind CSS, Ethers.js v6). Frontend menggabungkan **Block Explorer** umum, **Portal Audit Publik EzSign**, dan **Dashboard Monitoring Terpadu (`/monitor`)**.
 
 ---
 
-## 1. Infrastruktur Inti (`/context` & `/lib`)
+## 1. Infrastruktur Inti (`context/` & `lib/`)
 
-### A. Global State: Theme Management (`/context/ThemeContext.js`)
-Mengelola sistem tema (Dark/Light Mode) aplikasi secara menyeluruh.
-- **Hydration Safety**: Menggunakan state `mounted` untuk memastikan transisi tema hanya terjadi setelah komponen di-mount di sisi klien. Hal ini mencegah perbedaan *class* antara server (SSR) dan klien (Hydration error).
-- **Persistence**: Menyimpan pilihan pengguna di `localStorage`.
-- **System Preference**: Mendeteksi preferensi sistem (`prefers-color-scheme: dark`) sebagai fallback awal.
+### A. Global State: Theme Management (`context/ThemeContext.js`)
+- Mengelola tema Dark/Light secara menyeluruh dengan `localStorage` dan `prefers-color-scheme: dark`.
+- Menggunakan state `mounted` untuk mencegah *hydration mismatch* antara SSR dan browser.
 
-### B. API Client Configuration (`/lib/api.js`)
-Konfigurasi terpusat untuk komunikasi GraphQL.
-- **Apollo Client**: Menggunakan `HttpLink` untuk menghubungkan ke API server.
-- **Environment Variable**: Menggunakan `NEXT_PUBLIC_GRAPHQL_API_URL` dengan fallback otomatis ke alamat IP internal pengembangan.
-- **Caching**: Menggunakan `InMemoryCache` untuk mengoptimalkan navigasi antar halaman.
+### B. API Client Configuration (`lib/api.js`)
+Mengelola instance `ApolloClient` dengan resolusi URL bertingkat pada fungsi `getApiUrl()`:
+1. **Server-Side Rendering (`typeof window === "undefined"`):** Memprioritaskan `process.env.GRAPHQL_INTERNAL_URL` (`http://127.0.0.1:4000/graphql`) agar SSR berkomunikasi langsung dengan API lokal tanpa melalui gateway internet publik.
+2. **Browser / Production Bundle:** Menggunakan `process.env.NEXT_PUBLIC_GRAPHQL_API_URL` (`https://indexer.nenorae.my.id/graphql`, disuntikkan saat `npx dotenv -e ../.env -- npm run build`).
+3. **Browser Dynamic Hostname Fallback:** ``http://${window.location.hostname}:4000/graphql``.
+4. **Default Fallback:** `"http://localhost:4000/graphql"`.
+*(Bersih dari IP hardcode lama `100.92.191.4` maupun `console.log`.)*
 
 ---
 
-## 2. Struktur Halaman & Logika Routing (`/pages`)
-
-Aplikasi ini menggunakan pola **Server-Side Rendering (SSR)** via `getServerSideProps` pada hampir setiap halaman dinamis.
+## 2. Struktur Halaman & Logika Routing (`pages/`)
 
 ### A. Entry Point & Layout (`_app.js`)
-- Membungkus seluruh aplikasi dengan `ThemeProvider` dan `ApolloProvider`.
-- Mendefinisikan struktur tata letak global yang mencakup `Header`, `Main`, dan `Footer`.
+- Membungkus aplikasi dengan `ThemeProvider`, `ApolloProvider`, `Header`, konten utama, dan `Footer`.
 
-### B. Halaman Detail Alamat (`address/[address].js`)
-- **Address Validation**: Menggunakan `ethers.isAddress` untuk validasi format sebelum melakukan query.
-- **Intelligent Redirect**: Jika alamat yang di-query terdeteksi sebagai kontrak di database, halaman akan melakukan *redirect* otomatis ke `/contract/[address]`.
-- **Agregasi Data**: Menampilkan saldo (diformat via `ethers.formatEther`) dan daftar transaksi terkait secara bersamaan.
+### B. Beranda Explorer (`pages/index.js`)
+- **Mode:** CSR dengan `GET_HOME_STATS` (`pollInterval: 8000`).
+- Menampilkan Hero Search (`SearchBar`), 4 kartu KPI overview (`Total Blok Mined`, `Total Transaksi`, `Audit On-Chain`, `Pseudonim Aktif`), serta grid 3 kolom (`LatestBlocks`, `LatestTransactions`, `LatestAuditEvents`).
 
-### C. Halaman Detail Blok (`block/[blockNumber].js` & `blocks.js`)
-- **SSR Fetching**: Mengambil data detail blok berdasarkan nomor integer.
-- **Hydration Fix**: Menggunakan komponen `TimestampCell` atau `useEffect` di sisi klien untuk memformat waktu (`toLocaleString`). Ini penting untuk menghindari *mismatch* zona waktu antara server dan browser pengguna.
-- **Pagination**: Halaman `blocks.js` mendukung navigasi halaman via query parameter `?page=x`.
+### C. Portal Audit Publik EzSign (`pages/audits.js`, `pages/audit/[id].js`, `pages/audit/user/[userHash].js`)
+1. **`/audits` (`pages/audits.js`):**
+   - Portal direktori utama EzSign dengan `SearchBar` (`defaultCategory="audit"`), 4 kartu metrik KPI (`Total Audits Recorded`, `24h Verifications`, `Confirmation Rate`, `Active Smart Contracts` untuk `EZSIGN_PROXY` & `AUDIT_LEDGER`), dan tabel `Recent Audit Events` dengan paginasi `PAGE_SIZE = 15` (`pollInterval: 5000`).
+2. **`/audit/[id]` (`pages/audit/[id].js`):**
+   - **SSR Multi-Lookup (`getServerSideProps`):**
+     - Input 66-hex (`0x...`): mencari via `auditEvent(auditId)` → fallback `auditEventsByTx(txHash)` → melengkapi cache via `auditCacheByTxHash(txHash)`.
+     - Input non-66-hex (UUID / `correlationId`): mencari via `auditCacheByCorrelationId(correlationId)` → jika `cache.txHash` ada, melengkapi data on-chain melalui `auditEventsByTx(cache.txHash)`.
+   - **Tampilan Sertifikat (`EzSign Proof of Authenticity`):** Banner validitas (`VERIFIED ON-CHAIN — TAMPER-PROOF`, `AUDIT RECORD REVOKED`, atau `SUBMITTED`), 3-step *Lifecycle Timeline* (`Gateway Ingestion` → `KMS HSM Signing` → `Konsensus On-Chain`), kartu *Cryptographic Proof*, kartu *Parties*, serta tombol `Bagikan Bukti` (`CopyButton`), `Unduh Bukti JSON` (`Blob` download), dan `Cetak Sertifikat` (`window.print()`).
+3. **`/audit/user/[userHash]` (`pages/audit/user/[userHash].js`):**
+   - Halaman jejak audit pseudonim (Zero PII) berbasis `getServerSideProps` + query `GET_USER_AUDIT_HISTORY` (`pollInterval: 6000`).
+   - Menyediakan 2 tab (`On-Chain Audit Events` dan `Status Antrean Off-Chain`) masing-masing dengan paginasi 15 item.
 
-### D. Halaman Detail Kontrak (`contract/[address].js` & `contracts.js`)
-- **Verification Logic**: Menentukan apakah harus menampilkan komponen `VerifiedInfo` (kode sumber + ABI) atau `UnverifiedInfo` (form verifikasi/link proxy) berdasarkan flag `isVerified` dari API.
-- **Proxy Tracking**: Mendukung tampilan label `PROXY` pada daftar kontrak jika metadata menunjukkan adanya alamat implementasi.
+### D. Dashboard Monitoring Terpadu (`pages/monitor.js`)
+- **Mode:** CSR dengan kueri `MONITOR_QUERY` (`systemHealth`, `pipelineMonitor`, `pipelineSummary`), auto-polling `4.000 ms` yang dapat dijeda (`Jeda (Pause)` / `Lanjutkan Polling`) + tombol `Refresh` manual.
+- Memuat `SystemHealthBar` (6 kartu komponen + ribbon telemetry), filter tab (`ALL`, `QUEUED`, `SUBMITTED`, `CONFIRMED`, `FAILED`, `STUCK`), pencarian *debounced* `300 ms` (`Correlation ID / Tx Hash`), highlight baris yang baru diperbarui (`2.000 ms`), komponen `PipelineStepper`, serta drawer diagnostik `ErrorInspectorDrawer`.
 
-### E. Halaman Detail Transaksi (`tx/[txHash].js`)
-- **Double-Pass Query**: 
-    1. Mencari alamat `to` dari transaksi.
-    2. Mencari ABI kontrak pada alamat `to` tersebut.
-- **Input Data Decoding**: Menggunakan `ethers.Interface` untuk mencoba men-decode `inputData` mentah. Jika ABI cocok, sistem akan menampilkan nama fungsi dan argumen yang dipanggil secara terstruktur; jika tidak, akan ditampilkan sebagai data mentah hex.
-
----
-
-## 3. Karakteristik Teknis & Pola Pengembangan
-
-### A. Pola Server-Side Rendering (SSR)
-Setiap halaman dinamis mengekspor fungsi `getServerSideProps`. Keuntungan utama:
-- **Data Freshness**: Data blockchain diambil pada saat request, menjamin konsistensi informasi blok terbaru.
-- **SEO & Social Preview**: Informasi seperti hash transaksi atau alamat kontrak tersedia di level HTML mentah untuk crawler.
-
-### B. Integrasi Ethers.js
-`ethers.js` v6 digunakan secara luas di seluruh halaman untuk:
-- Validasi alamat Ethereum.
-- Formatting nilai (Wei ke Ether).
-- Parsing ABI dan decoding transaksi administratif/interaksi.
-
-### C. Navigasi & UX
-- **Dynamic Title**: Judul halaman (`<Head><title>...`) diperbarui secara dinamis menggunakan data dari SSR untuk meningkatkan keterbacaan pada tab browser.
-- **Mono Font**: Alamat hex dan hash selalu dibungkus dalam kelas `font-mono` untuk memastikan penjajaran karakter yang rapi pada tabel.
-- **Dark Mode CSS**: Menggunakan utility Tailwind `dark:` yang terintegrasi dengan `ThemeContext` pada setiap halaman untuk dukungan mode malam yang mulus.
+### E. Halaman Block Explorer Umum
+- **Detail Alamat (`address/[address].js`):** Validasi `ethers.isAddress`, *intelligent redirect* ke `/contract/[address]` jika merupakan kontrak, serta saldo (`ethers.formatEther`) dan daftar transaksi.
+- **Daftar & Detail Blok (`blocks.js`, `block/[blockNumber].js`):** SSR fetching, paginasi `?page=x`, dan `TimestampCell` anti-hydration mismatch.
+- **Daftar & Detail Kontrak (`contracts.js`, `contract/[address].js`):** Menampilkan status verifikasi (`VerifiedInfo` vs `UnverifiedInfo`) dan label `PROXY`. *(Catatan: `pages/contract/[address].js` masih memiliki 4 baris `console.log` debug SSR.)*
+- **Daftar & Detail Transaksi (`transactions.js`, `tx/[txHash].js`):** Double-pass query SSR untuk dekode `inputData` menggunakan `ethers.Interface` sekaligus memeriksa `auditEventsByTx` dan `auditCacheByTxHash` guna menampilkan banner khusus **"EzSign Audit Action Detected"** dengan tautan langsung ke `/audit/[id]`.

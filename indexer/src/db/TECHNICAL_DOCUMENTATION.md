@@ -1,73 +1,58 @@
 # Dokumentasi Teknis: Indexer Database Module
 
-Dokumen ini merinci arsitektur, skema database, dan lapisan akses data (queries) yang digunakan oleh komponen Indexer. Sistem ini dioptimalkan untuk performa tinggi menggunakan **TimescaleDB** untuk manajemen data *time-series*.
+Dokumen ini merinci arsitektur koneksi, skema database PostgreSQL + TimescaleDB (skema `public` & `ezsign`), serta lapisan query pada `qrypscan/indexer/src/db/`.
 
 ---
 
 ## 1. Konektivitas Database (`connect.js`)
 
-Indexer berinteraksi dengan PostgreSQL menggunakan library `pg` dengan pola **Lazy Initialization Singleton**:
-- **`getDbPool()`**: Memastikan hanya ada satu instance `Pool` koneksi yang dibuat selama *lifecycle* aplikasi.
-- **Konfigurasi**: Mengambil kredensial dari variabel lingkungan (`DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PASSWORD`, `DB_PORT`).
-- **Event Handling**: Memantau event `connect` dan `error` pada setiap client untuk tujuan debugging dan stabilitas.
+Indexer berinteraksi dengan PostgreSQL menggunakan `pg` dengan pola **Lazy Initialization Singleton (`getDbPool()`)**, membaca kredensial `DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PASSWORD`, dan `DB_PORT` dari `.env`.
 
 ---
 
 ## 2. Arsitektur Skema (`schemas/`)
 
-Database dirancang menggunakan **TimescaleDB** untuk menangani volume data blockchain yang masif secara efisien.
+### A. Core Blockchain Tables (`01_tables.sql` – `06_roles_and_permissions.sql`)
+- **Tabel Inti (`01_tables.sql`):** `blocks`, `transactions`, `event_logs`, `contracts`, `tokens`, `token_transfers`, serta pelacakan proxy (`proxy_upgrades`, dll.).
+- **TimescaleDB Setup (`02_timescaledb_setup.sql`):** Mengubah `blocks`, `transactions`, `token_transfers`, dan `event_logs` menjadi *hypertables* (partisi 1 hari berbasis `block_timestamp`), kebijakan kompresi 7 hari, dan kebijakan retensi 1 tahun.
+- **Integritas & Agregasi (`03`–`06`):** Indeks performa, fungsi validasi (`validate_ethereum_address`, `validate_transaction_integrity`), *continuous aggregates* (`daily_blockchain_stats`, `hourly_transaction_stats`), serta peran `blockchain_writer` dan `blockchain_reader`.
 
-### A. Core Tables (`01_tables.sql`)
-- **`blocks` & `transactions`**: Tabel utama penyimpan data mentah blockchain.
-- **`event_logs`**: Tabel untuk menyimpan log event (topics & data).
-- **`contracts` & `tokens`**: Registri untuk alamat kontrak dan metadata token.
-- **`token_transfers`**: Tabel khusus untuk melacak perpindahan aset (ERC20, ERC721, ERC1155).
+### B. Skema Domain EzSign (`07_ezsign_schema.sql`)
+Menyiapkan skema terpisah `ezsign` beserta tabel, peran, dan fungsi pemeliharaan:
+- **`ezsign.identity_mappings`:** Memetakan `uuid` asli ke pseudonim `user_hash` (HMAC-SHA256), `doc_type`, `client_type`, `verification_count`, dan constraint unik `uq_ezsign_identity_uuid`.
+- **`ezsign.audit_log_cache`:** Melacak siklus hidup asinkron setiap permintaan (`correlation_id`, `user_hash`, `status`, `client_type`, `target_queue`, `tx_hash`, `block_number`, `error_message`, `queued_at`, `submitted_at`, `confirmed_at`, `expires_at` 30 hari). *(Catatan: kolom `error_stage` & `updated_at` untuk dashboard `/monitor` ditambahkan via migrasi M1 serta `DatabaseRepository.ensureSchema()` di `ezsign-core`.)*
+- **Peran & Hak Akses:** Menetapkan `ezsign_writer`, `ezsign_reader`, hak `SELECT, UPDATE` pada `audit_log_cache` untuk `blockchain_writer`, serta `SELECT` untuk `blockchain_reader`.
+- **Stored Function Cleanup:** `ezsign.purge_expired_audit_log_cache()` untuk membersihkan baris kedaluwarsa (`CONFIRMED`/`FAILED`).
 
-### B. TimescaleDB Setup (`02_timescaledb_setup.sql`)
-- **Hypertables**: Tabel `blocks`, `transactions`, `token_transfers`, dan `event_logs` dikonversi menjadi *hypertables* dengan partisi otomatis berbasis `block_timestamp` (interval 1 hari).
-- **Compression Policies**: Data otomatis dikompresi setelah 7 hari untuk menghemat ruang penyimpanan hingga 90%+.
-- **Retention Policies**: Kebijakan retensi otomatis menghapus data mentah yang lebih tua dari 1 tahun untuk menjaga performa.
-
-### C. Integritas & Analisis (`04_functions_and_triggers.sql`, `05_views.sql`)
-- **Validation**: Fungsi `validate_ethereum_address` dan trigger `validate_transaction_integrity` memastikan data yang masuk sesuai standar Ethereum.
-- **Continuous Aggregates**: Menggunakan *Materialized Views* (`daily_blockchain_stats`, `hourly_transaction_stats`) yang di-refresh secara otomatis untuk statistik performa blockchain tanpa membebani tabel utama.
+### C. Hypertable Event Audit On-Chain (`08_ezsign_audit_events.sql`)
+- **`public.ezsign_audit_events`:** Menyimpan event terdekode (`LogSaved`, `AuditRecordCreated`, `AuditRecordRevoked`, `BatchLogSaved`) dengan primary key `(tx_hash, log_index, block_timestamp)`.
+- Dikonversi menjadi **hypertable TimescaleDB** interval **1 hari** berbasis `block_timestamp` dengan kebijakan kompresi **7 hari** (`compress_segmentby = 'event_name'`, `compress_orderby = 'block_timestamp DESC, log_index ASC'`) dan 5 indeks (`user_hash`, `audit_id`, `recorded_by`, `event_name`, `block_number`).
 
 ---
 
 ## 3. Lapisan Query (`queries/`)
 
-Query dipisahkan berdasarkan domain fungsional untuk memudahkan pemeliharaan:
-
-- **`block.js`**: Menangani penyimpanan blok (`saveBlock`) dan logika pemrosesan blok beserta transaksi di dalamnya (`processBlock`).
-- **`transaction.js`**: Mengelola penyimpanan transaksi (`saveTransaction`) dan pembaruan receipt (`updateTransactionReceipt`). Mendukung pemrosesan batch untuk efisiensi.
-- **`contract.js`**: Menyimpan kontrak baru dan mengintegrasikan deteksi proxy secara otomatis saat kontrak pertama kali ditemukan.
-- **`token.js`**: Menyimpan metadata token dan transfer token. Mendukung `batchProcessTokenTransfers`.
-- **`proxy.js`**: Menangani logika spesifik proxy seperti pembaruan implementasi, pencatatan riwayat upgrade, Diamond facets (EIP-2535), dan informasi Beacon.
-- **`log.js`**: Penyimpanan log event mentah ke tabel `event_logs`.
-
----
-
-## 4. Manajemen Skema
-
-Untuk melakukan setup awal atau reset database, gunakan skrip shell yang tersedia:
-
-```bash
-# Jalankan skrip ini dari folder indexer/src/db
-./run_schemas.sh
-```
-
-Skrip ini akan mengeksekusi file SQL secara berurutan:
-1. `00_cleanup.sql`: Menghapus objek database lama (opsional/hati-hati).
-2. `01_tables.sql`: Membuat tabel-tabel inti.
-3. `02_timescaledb_setup.sql`: Mengaktifkan fitur TimescaleDB.
-4. `03_indexes.sql`: Membuat indeks performa.
-5. `04_functions_and_triggers.sql`: Memasang fungsi validasi dan trigger.
-6. `05_views.sql`: Membuat view dan statistik.
-7. `06_roles_and_permissions.sql`: Mengatur hak akses pengguna.
+- **`block.js`:** `saveBlock`, `processBlock`, `getLatestBlockNumber`.
+- **`transaction.js`:** `saveTransaction` (kompatibel `tx.index` ethers v6 & `safeGasValue`), `updateTransactionReceipt`, `batchProcessTransactions`.
+- **`contract.js`:** Penyimpanan kontrak baru & deteksi proxy otomatis.
+- **`token.js`:** Metadata token dan `batchProcessTokenTransfers`.
+- **`proxy.js`:** Pembaruan implementasi proxy, riwayat upgrade, Diamond facets, dan Beacon info.
+- **`log.js`:** Penyimpanan raw log ke `event_logs`.
+- **`ezsign.js`:**
+  - `saveEzSignAuditEvent(client, eventData)` (`ON CONFLICT (tx_hash, log_index, block_timestamp) DO NOTHING`, normalisasi timestamp epoch detik).
+  - `getAuditEventsByUserHash(userHash, limit, offset)`, `getAuditEventByAuditId(auditId)`, `getAuditEventsByBlock(blockNumber)`.
 
 ---
 
-## Standar Penulisan Query
-1. **Transaction Support**: Operasi batch (seperti pemrosesan blok atau transfer token) harus dibungkus dalam transaksi database (`BEGIN`, `COMMIT`, `ROLLBACK`) untuk menjaga konsistensi.
-2. **Conflict Handling**: Menggunakan `ON CONFLICT (...) DO NOTHING` atau `DO UPDATE` secara ekstensif untuk mencegah error akibat data ganda (*idempotency*).
-3. **Type Safety**: Selalu melakukan konversi tipe data (misal: `BIGINT`, `NUMERIC` untuk nilai wei/gas) untuk menghindari presisi yang hilang.
+## 4. Manajemen & Inisialisasi Skema (`run_schemas.sh`)
+
+Skrip `indexer/src/db/run_schemas.sh` memuat kredensial PostgreSQL dari root `.env` (tanpa nilai hardcode) dan mengeksekusi berurutan:
+1. `schemas/00_cleanup.sql`
+2. `schemas/01_tables.sql`
+3. `schemas/02_timescaledb_setup.sql`
+4. `schemas/03_indexes.sql`
+5. `schemas/04_functions_and_triggers.sql`
+6. `schemas/05_views.sql`
+7. `schemas/06_roles_and_permissions.sql`
+8. `schemas/07_ezsign_schema.sql`
+9. `schemas/08_ezsign_audit_events.sql`
