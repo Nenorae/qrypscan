@@ -56,7 +56,16 @@ export default function AuditsPage() {
   };
 
   const events = data?.latestAuditEvents || [];
-  const confirmationRate = stats.totalAudits > 0 ? "100%" : "0%";
+  const totalPipeline = (stats.confirmedAudits || 0) + (stats.queuedAudits || 0);
+  const rawConfirmationRate =
+    totalPipeline > 0
+      ? (stats.confirmedAudits / totalPipeline) * 100
+      : stats.totalAudits > 0
+      ? 100
+      : 0;
+  const confirmationRate = Number.isInteger(rawConfirmationRate)
+    ? `${rawConfirmationRate}%`
+    : `${rawConfirmationRate.toFixed(1)}%`;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 pb-16">
@@ -160,7 +169,7 @@ export default function AuditsPage() {
               </div>
             </div>
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              {stats.totalUniqueUsers} Identitas Pseudonim Aktif
+              {(stats.confirmedAudits || 0).toLocaleString("id-ID")} confirmed / {(stats.queuedAudits || 0).toLocaleString("id-ID")} queued · {stats.totalUniqueUsers} Identitas Pseudonim Aktif
             </p>
           </div>
 

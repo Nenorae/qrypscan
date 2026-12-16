@@ -3,11 +3,12 @@
 import { useState, useEffect } from 'react';
 import { ethers } from 'ethers';
 
+const BESU_RPC_URL = process.env.NEXT_PUBLIC_BESU_RPC_URL || 'https://besu.nenorae.my.id';
+
 // Helper untuk mendapatkan provider dan signer
 async function getEthers() {
-    if (typeof window.ethereum === 'undefined') {
-        alert("Please install MetaMask!");
-        return null;
+    if (typeof window === 'undefined' || typeof window.ethereum === 'undefined') {
+        throw new Error("Dompet Web3 (seperti MetaMask) belum terpasang di browser.");
     }
     const provider = new ethers.BrowserProvider(window.ethereum);
     const signer = await provider.getSigner();
@@ -15,7 +16,7 @@ async function getEthers() {
 }
 
 // Komponen untuk satu fungsi
-function Function({ func, contract }) {
+function Function({ func, contract, contractAddress }) {
     const [inputs, setInputs] = useState({});
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
@@ -35,12 +36,23 @@ function Function({ func, contract }) {
             let res;
             if (func.stateMutability === 'view' || func.stateMutability === 'pure') {
                 res = await contract[func.name](...args);
+                if (typeof res !== 'string') {
+                    setResult(
+                        JSON.stringify(
+                            res,
+                            (_, value) => (typeof value === 'bigint' ? value.toString() : value),
+                            2
+                        )
+                    );
+                } else {
+                    setResult(res);
+                }
             } else {
                 // Ini adalah fungsi write
                 const ethersData = await getEthers();
-                if (!ethersData) return;
-                const connectedContract = new ethers.Contract(contract.address, contract.interface.fragments, ethersData.signer);
-                
+                const targetAddress = contract.target || contractAddress;
+                const connectedContract = new ethers.Contract(targetAddress, contract.interface.fragments, ethersData.signer);
+
                 const txOptions = {};
                 if (func.payable) {
                     const payableValue = inputs['payableValue'];
@@ -53,15 +65,8 @@ function Function({ func, contract }) {
                 await tx.wait();
                 setResult(`Transaction confirmed! Hash: ${tx.hash}`);
             }
-
-            if (typeof res !== 'string') {
-                 setResult(JSON.stringify(res, null, 2));
-            } else {
-                setResult(res);
-            }
-
         } catch (e) {
-            setError(e.reason || e.message || "An error occurred.");
+            setError(e.reason || e.shortMessage || e.message || "An error occurred.");
         } finally {
             setIsLoading(false);
         }
@@ -111,22 +116,39 @@ function Function({ func, contract }) {
 export default function ContractInteractor({ abi, address, type }) {
     const [contract, setContract] = useState(null);
     const [account, setAccount] = useState(null);
+    const [initError, setInitError] = useState(null);
+    const [walletError, setWalletError] = useState(null);
 
     useEffect(() => {
-        const setupContract = async () => {
-            const provider = new ethers.JsonRpcProvider('http://100.92.191.4:8545'); // Read-only provider
+        try {
+            setInitError(null);
+            const provider = new ethers.JsonRpcProvider(BESU_RPC_URL);
             const contractInstance = new ethers.Contract(address, abi, provider);
             setContract(contractInstance);
-        };
-        setupContract();
+        } catch (err) {
+            setInitError(err.message || "Gagal menginisialisasi interface kontrak.");
+        }
     }, [address, abi]);
 
     const connectWallet = async () => {
-        const ethersData = await getEthers();
-        if (ethersData) {
-            setAccount(await ethersData.signer.getAddress());
+        try {
+            setWalletError(null);
+            const ethersData = await getEthers();
+            if (ethersData) {
+                setAccount(await ethersData.signer.getAddress());
+            }
+        } catch (err) {
+            setWalletError(err.message || "Gagal menghubungkan dompet Web3.");
         }
     };
+
+    if (initError) {
+        return (
+            <div className="p-3 rounded-md bg-red-50 text-red-700 text-sm dark:bg-red-900/30 dark:text-red-300">
+                {initError}
+            </div>
+        );
+    }
 
     if (!contract) {
         return <div>Loading contract...</div>;
@@ -141,10 +163,13 @@ export default function ContractInteractor({ abi, address, type }) {
     return (
         <div>
             {type === 'write' && !account && (
-                <div className="mb-4 text-center">
+                <div className="mb-4 text-center space-y-2">
                     <button onClick={connectWallet} className="py-2 px-4 bg-yellow-500 text-white rounded-md hover:bg-yellow-600">
                         Connect Wallet to Write
                     </button>
+                    {walletError && (
+                        <p className="text-xs text-red-600 dark:text-red-400">{walletError}</p>
+                    )}
                 </div>
             )}
             {type === 'write' && account && (
@@ -156,7 +181,7 @@ export default function ContractInteractor({ abi, address, type }) {
             {functionsToDisplay.length === 0 && <p>No {type} functions found.</p>}
             
             {functionsToDisplay.map((func, index) => (
-                <Function key={index} func={func} contract={contract} />
+                <Function key={index} func={func} contract={contract} contractAddress={address} />
             ))}
         </div>
     );

@@ -5,7 +5,7 @@ import { gql } from "@apollo/client";
 import client from "../../lib/api";
 import EventBadge from "../../components/ezsign/EventBadge";
 import CopyButton from "../../components/ezsign/CopyButton";
-import { formatTimeAgo, formatDateFull, truncateHash } from "../../components/ezsign/formatters";
+import { formatTimeAgo, formatDateFull, formatIsoUtc, truncateHash } from "../../components/ezsign/formatters";
 
 const GET_AUDIT_EVENT_BY_ID = gql`
   query GetAuditEventById($auditId: String!) {
@@ -94,7 +94,7 @@ const GET_AUDIT_CACHE_BY_CORRELATION = gql`
 
 const EZSIGN_PROXY = process.env.NEXT_PUBLIC_EZSIGN_PROXY_ADDRESS || "0x2E1f232a9439C3D459FcEca0BeEf13acc8259Dd8";
 
-export default function AuditDetailsPage({ event, cache, queryId }) {
+export default function AuditDetailsPage({ event, cache, queryId, verifiedAt }) {
   if (!event && !cache) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-8 flex items-center justify-center">
@@ -141,6 +141,9 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
   const txHash = event?.txHash || cache?.txHash;
   const blockNumber = event?.blockNumber || cache?.blockNumber;
   const correlationId = cache?.correlationId;
+  const authoritativeTimestamp =
+    event?.blockTimestamp || cache?.confirmedAt || cache?.submittedAt || cache?.queuedAt || event?.createdAt || null;
+  const authoritativeIsoUtc = formatIsoUtc(authoritativeTimestamp);
 
   // Unduh Bukti JSON
   const handleDownloadProof = () => {
@@ -339,7 +342,7 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
                   </div>
                   <div className="text-xs space-y-1 text-gray-600 dark:text-gray-400">
                     <p><strong className="text-gray-700 dark:text-gray-300">Status:</strong> SUBMITTED</p>
-                    <p><strong className="text-gray-700 dark:text-gray-300">Submitter:</strong> {truncateHash(event?.recordedBy || "KMS Vault Worker", 8, 6)}</p>
+                    <p><strong className="text-gray-700 dark:text-gray-300">Submitter:</strong> {event?.recordedBy ? truncateHash(event.recordedBy, 8, 6) : "Menunggu TX-Worker"}</p>
                     <p><strong className="text-gray-700 dark:text-gray-300">Waktu:</strong> {formatDateFull(cache?.submittedAt || event?.blockTimestamp)}</p>
                   </div>
                 </div>
@@ -477,13 +480,19 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
                       Guarantor Address (Pihak Penjamin Hukum):
                     </span>
                     <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 font-mono flex items-center justify-between">
-                      <Link
-                        href={`/address/${event?.guarantorAddress || ""}`}
-                        className="text-blue-600 dark:text-blue-400 hover:underline break-all"
-                      >
-                        {event?.guarantorAddress || "(Otorisasi Sistem EzSign)"}
-                      </Link>
-                      {event?.guarantorAddress && <CopyButton text={event.guarantorAddress} iconOnly />}
+                      {event?.guarantorAddress ? (
+                        <>
+                          <Link
+                            href={`/address/${event.guarantorAddress}`}
+                            className="text-blue-600 dark:text-blue-400 hover:underline break-all"
+                          >
+                            {event.guarantorAddress}
+                          </Link>
+                          <CopyButton text={event.guarantorAddress} iconOnly />
+                        </>
+                      ) : (
+                        <span className="text-gray-500 dark:text-gray-400">(Otorisasi Sistem EzSign)</span>
+                      )}
                     </div>
                   </div>
 
@@ -493,13 +502,19 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
                       Worker Submitter (Node Wallet Eksekutor):
                     </span>
                     <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 font-mono flex items-center justify-between">
-                      <Link
-                        href={`/address/${event?.recordedBy || ""}`}
-                        className="text-blue-600 dark:text-blue-400 hover:underline break-all"
-                      >
-                        {event?.recordedBy || "0xFE3B557E8Fb62b89F4916B721be55cEb828dBd73"}
-                      </Link>
-                      {event?.recordedBy && <CopyButton text={event.recordedBy} iconOnly />}
+                      {event?.recordedBy ? (
+                        <>
+                          <Link
+                            href={`/address/${event.recordedBy}`}
+                            className="text-blue-600 dark:text-blue-400 hover:underline break-all"
+                          >
+                            {event.recordedBy}
+                          </Link>
+                          <CopyButton text={event.recordedBy} iconOnly />
+                        </>
+                      ) : (
+                        <span className="text-gray-500 dark:text-gray-400">(Menunggu eksekusi TX-Worker KMS)</span>
+                      )}
                     </div>
                   </div>
 
@@ -523,18 +538,26 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
                   <div className="pt-2 border-t border-gray-200 dark:border-gray-700 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-gray-500 dark:text-gray-400">Transaksi Besu:</span>
-                      <div className="flex items-center space-x-1 font-mono">
-                        <Link href={`/tx/${txHash}`} className="text-blue-600 dark:text-blue-400 hover:underline">
-                          {truncateHash(txHash, 10, 8)}
-                        </Link>
-                        {txHash && <CopyButton text={txHash} iconOnly />}
-                      </div>
+                      {txHash ? (
+                        <div className="flex items-center space-x-1 font-mono">
+                          <Link href={`/tx/${txHash}`} className="text-blue-600 dark:text-blue-400 hover:underline">
+                            {truncateHash(txHash, 10, 8)}
+                          </Link>
+                          <CopyButton text={txHash} iconOnly />
+                        </div>
+                      ) : (
+                        <span className="font-mono text-gray-500 dark:text-gray-400">Menunggu submit on-chain</span>
+                      )}
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-gray-500 dark:text-gray-400">Nomor Blok:</span>
-                      <Link href={`/block/${blockNumber}`} className="font-mono text-blue-600 dark:text-blue-400 hover:underline font-semibold">
-                        #{blockNumber}
-                      </Link>
+                      {blockNumber != null ? (
+                        <Link href={`/block/${blockNumber}`} className="font-mono text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+                          #{blockNumber}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-gray-500 dark:text-gray-400">Pending blok</span>
+                      )}
                     </div>
                     {correlationId && (
                       <div className="flex items-center justify-between">
@@ -558,9 +581,15 @@ export default function AuditDetailsPage({ event, cache, queryId }) {
               <p className="leading-relaxed">
                 Bukti digital ini diterbitkan secara otomatis oleh sistem pencatatan terdistribusi (Distributed Ledger Technology) Hyperledger Besu melalui smart contract EzSign. Berdasarkan ketentuan Undang-Undang Informasi dan Transaksi Elektronik (UU ITE), catatan kriptografis ini memiliki nilai pembuktian otentik dan tidak dapat disangkal (non-repudiation) karena dilindungi oleh segel konsensus QBFT.
               </p>
-              <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 border-t border-blue-200 dark:border-blue-900/30">
+              <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1 text-[11px] text-gray-500 dark:text-gray-400 border-t border-blue-200 dark:border-blue-900/30">
                 <span>Divalidasi oleh QrypScan Block Explorer Engine</span>
-                <span className="font-mono">Timestamp: {new Date().toISOString()}</span>
+                <span className="font-mono">
+                  {authoritativeIsoUtc
+                    ? `Waktu Konsensus On-Chain: ${authoritativeIsoUtc}`
+                    : verifiedAt
+                    ? `Diverifikasi pada: ${verifiedAt}`
+                    : "Menunggu konfirmasi blok"}
+                </span>
               </div>
             </div>
 
@@ -575,7 +604,7 @@ export async function getServerSideProps(context) {
   const { id } = context.params;
 
   if (!id) {
-    return { props: { event: null, cache: null, queryId: null } };
+    return { props: { event: null, cache: null, queryId: null, verifiedAt: new Date().toISOString() } };
   }
 
   try {
@@ -660,10 +689,11 @@ export async function getServerSideProps(context) {
         event: event || null,
         cache: cache || null,
         queryId: id,
+        verifiedAt: new Date().toISOString(),
       },
     };
   } catch (error) {
     console.error("Gagal mengambil rincian audit:", error);
-    return { props: { event: null, cache: null, queryId: id } };
+    return { props: { event: null, cache: null, queryId: id, verifiedAt: new Date().toISOString() } };
   }
 }

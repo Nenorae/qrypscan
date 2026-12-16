@@ -94,11 +94,11 @@ Menyediakan telemetri agregasi *Single-Pane-of-Glass* untuk 6 subsistem ekosiste
 
 #### B. Konfigurasi Klien Apollo (`frontend/lib/api.js`)
 Menyelesaikan kebuntuan loopback SSR vs domain publik HTTPS dengan resolusi berurutan pada `getApiUrl()`:
-1. **SSR Server-Side (`typeof window === "undefined"`):** Memprioritaskan `process.env.GRAPHQL_INTERNAL_URL` (`http://127.0.0.1:4000/graphql`) agar `getServerSideProps` langsung mengakses API lokal tanpa putaran internet/Cloudflare.
+1. **SSR Server-Side (`typeof window === "undefined"`):** Memprioritaskan `process.env.GRAPHQL_INTERNAL_URL` → `NEXT_PUBLIC_GRAPHQL_API_URL` → fallback `"http://127.0.0.1:4000/graphql"` (menghindari mismatch IPv6 `::1` terhadap bind `HOST=127.0.0.1`; cabang ini otomatis tereliminasi dari bundle klien saat Next build).
 2. **Client-Side Build (`NEXT_PUBLIC_GRAPHQL_API_URL`):** Disuntikkan saat `npx dotenv -e ../.env -- npm run build` ke bundle JS (`https://indexer.nenorae.my.id/graphql`).
-3. **Browser Dynamic Hostname Fallback:** ``http://${window.location.hostname}:4000/graphql``.
-4. **Last-Resort Fallback:** `"http://localhost:4000/graphql"`.
-*(Catatan: `lib/api.js` telah bersih 100% dari hardcode IP lama `100.92.191.4` maupun `console.log`.)*
+3. **Browser Protocol-Safe Fallback:** Bila env build belum disetel pada runtime browser HTTPS, memakai `https://indexer.nenorae.my.id/graphql` (domain `.nenorae.my.id`) atau `${window.location.origin}/graphql`; untuk HTTP dev lokal memakai `http://${window.location.hostname}:4000/graphql`.
+4. **Cloudflare Origin Default:** `"https://indexer.nenorae.my.id/graphql"`.
+*(Catatan: Seluruh modul `frontend/` kini bersih 100% dari hardcode IP lama `100.92.191.4`, `100.73.28.17`, fallback dev address palsu, maupun `console.log` SSR.)*
 
 ### 2.2 Peta Halaman (`frontend/pages/`)
 
@@ -123,7 +123,7 @@ Menyelesaikan kebuntuan loopback SSR vs domain publik HTTPS dengan resolusi beru
   - `PipelineStepper.js`: Stepper 3 titik (`Antrean`, `Eksekusi`, `On-Chain`) dengan pemetaan warna `errorStage` (`MIDDLEWARE_*`, `WORKER_*`, `INDEXER_*`) dan animasi `STUCK`.
   - `ErrorInspectorDrawer.js`: Panel samping inspeksi error dengan `ERROR_STAGE_HINTS` env-aware (`${VAULT_ADDR:-<VAULT_INTERNAL_URL>}`, `${BESU_RPC_URL:-https://besu.nenorae.my.id}`, `BESU_WS_URL` — bersih dari hardcode `127.0.0.1` pada bundle klien).
 
-*(Catatan Transparansi: Pada modul kontrak umum pra-EzSign di luar Portal Audit & Monitor, berkas `ContractDetails.js:331,343,344` dan `ContractInteractor.js:117` masih menyimpan literal contoh/provider `100.92.191.4`, dan `pages/contract/[address].js` masih memiliki 4 baris `console.log` SSR.)*
+- **Perbaikan Kualitas Lintas Modul Frontend (`2026-12-16`):** Snippet Hardhat pada `ContractDetails.js` dan provider read-only pada `ContractInteractor.js` kini menggunakan variabel `NEXT_PUBLIC_BESU_RPC_URL` (`https://besu.nenorae.my.id`), `NEXT_PUBLIC_VERIFY_API_URL` (`https://indexer.nenorae.my.id/api`), dan `NEXT_PUBLIC_EXPLORER_URL` (`https://explorer.nenorae.my.id`) + perbaikan `contract.target` & serialisasi `BigInt` Ethers v6; seluruh `console.log` SSR pada `pages/contract/[address].js` telah dihapus; `confirmationRate` pada `audits.js` dihitung dinamis dari `confirmedAudits`/`queuedAudits`; serta `audit/[id].js` menampilkan `Waktu Konsensus On-Chain` deterministik via `formatIsoUtc` tanpa fallback alamat dev `0xFE3B...`.
 
 ---
 

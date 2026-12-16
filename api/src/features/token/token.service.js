@@ -39,11 +39,14 @@ export async function getTokenAssetInfo(address) {
     let imageUrl = null;
     // Periksa apakah file gambar ada secara fisik
     if (fs.existsSync(imageFilePath)) {
-      // Jika API diakses melalui HTTP, kita perlu host dan port yang benar
-      // Ini harus diganti dengan domain publik yang sebenarnya saat deploy
-      const apiHost = process.env.API_HOST || "http://localhost"; // Ambil dari env atau default
-      const apiPort = config.port;
-      imageUrl = `${apiHost}:${apiPort}/images/${imageFileName}`;
+      const publicBaseUrl = process.env.API_PUBLIC_URL?.replace(/\/+$/, "");
+      if (publicBaseUrl) {
+        imageUrl = `${publicBaseUrl}/images/${imageFileName}`;
+      } else {
+        const apiHost = (process.env.API_HOST || "http://127.0.0.1").replace(/\/+$/, "");
+        const apiPort = config.port;
+        imageUrl = `${apiHost}:${apiPort}/images/${imageFileName}`;
+      }
       logger.info(`[token.service.js] Image found: ${imageUrl}`);
     } else {
       logger.warn(`[token.service.js] Image file not found for ${imageFileName} at ${imageFilePath}`);

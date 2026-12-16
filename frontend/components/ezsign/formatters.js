@@ -1,9 +1,7 @@
 // File: frontend/components/ezsign/formatters.js
 
-export function formatTimeAgo(timestamp) {
-  if (!timestamp) return "-";
-  
-  // Handle ISO string or unix timestamp (seconds or milliseconds)
+function parseTimestamp(timestamp) {
+  if (!timestamp) return null;
   let date;
   if (typeof timestamp === "number" || /^\d+$/.test(timestamp)) {
     const num = Number(timestamp);
@@ -11,8 +9,12 @@ export function formatTimeAgo(timestamp) {
   } else {
     date = new Date(timestamp);
   }
+  return isNaN(date.getTime()) ? null : date;
+}
 
-  if (isNaN(date.getTime())) return "-";
+export function formatTimeAgo(timestamp) {
+  const date = parseTimestamp(timestamp);
+  if (!date) return "-";
 
   const now = new Date();
   const diffInSeconds = Math.floor((now - date) / 1000);
@@ -38,18 +40,17 @@ export function formatTimeAgo(timestamp) {
 
 export function formatDateFull(timestamp) {
   if (!timestamp) return "-";
-  let date;
-  if (typeof timestamp === "number" || /^\d+$/.test(timestamp)) {
-    const num = Number(timestamp);
-    date = num > 1e11 ? new Date(num) : new Date(num * 1000);
-  } else {
-    date = new Date(timestamp);
-  }
-  if (isNaN(date.getTime())) return String(timestamp);
+  const date = parseTimestamp(timestamp);
+  if (!date) return String(timestamp);
   return date.toLocaleString("id-ID", {
     dateStyle: "full",
     timeStyle: "medium",
   });
+}
+
+export function formatIsoUtc(timestamp) {
+  const date = parseTimestamp(timestamp);
+  return date ? date.toISOString() : null;
 }
 
 export function truncateHash(hash, startChars = 8, endChars = 8) {

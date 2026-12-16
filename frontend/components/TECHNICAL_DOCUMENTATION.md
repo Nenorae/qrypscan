@@ -29,7 +29,7 @@ Mendukung pencarian cerdas multi-entitas dengan dropdown kategori (`all`, `audit
 ### B. Utilitas Bersama (`components/ezsign/`)
 - **`CopyButton.js`:** Tombol salin clipboard (`navigator.clipboard.writeText`) dengan `e.stopPropagation()` dan indikator `"Tersalin!"` selama 2 detik.
 - **`EventBadge.js`:** Badge status berwarna deterministik untuk `AuditRecordCreated` (Emerald), `LogSaved` (Indigo), dan `AuditRecordRevoked` (Rose).
-- **`formatters.js`:** Menyediakan `formatTimeAgo` (dukungan epoch detik/ms maupun ISO-8601), `formatDateFull` (format lokal `id-ID`), dan `truncateHash`.
+- **`formatters.js`:** Menyediakan `parseTimestamp`, `formatTimeAgo` (dukungan epoch detik/ms maupun ISO-8601), `formatDateFull` (format lokal `id-ID`), `formatIsoUtc` (cap waktu UTC ISO-8601 deterministik untuk mencegah SSR *hydration mismatch*), dan `truncateHash`.
 
 ---
 
@@ -55,7 +55,7 @@ Mendukung pencarian cerdas multi-entitas dengan dropdown kategori (`all`, `audit
 - Menggunakan `pollInterval: 4000` untuk pembaruan blok dan transaksi terbaru di beranda.
 
 ### B. Komponen Kontrak (`ContractDetails.js`, `ContractInteractor.js`, `SourceCodeViewer.js`, `TransactionList.js`)
-- `ContractDetails.js`: Orkestrator tab kontrak, `ProxyInfoBanner`, `VerifiedInfo`, dan `UnverifiedInfo`.
-- `ContractInteractor.js`: Form interaksi Read/Write ABI via `ethers` v6.
+- `ContractDetails.js`: Orkestrator tab kontrak, `ProxyInfoBanner`, `VerifiedInfo`, `UnverifiedInfo`, dan `VerificationInstructions` env-aware (`NEXT_PUBLIC_BESU_RPC_URL` / `NEXT_PUBLIC_VERIFY_API_URL` / `NEXT_PUBLIC_EXPLORER_URL` dengan default endpoint Cloudflare `*.nenorae.my.id`, `chainId: 1337`, `gasPrice: 0`).
+- `ContractInteractor.js`: Form interaksi Read/Write ABI via `ethers` v6 (`JsonRpcProvider` berbasis `NEXT_PUBLIC_BESU_RPC_URL || 'https://besu.nenorae.my.id'`, penggunaan `contract.target || contractAddress`, serialisasi `BigInt`, serta state UI `initError` dan `walletError`).
 - `SourceCodeViewer.js` & `TransactionList.js`: Penampil kode multi-file dan daftar transaksi kontrak.
-- **Catatan Transparansi (Temuan di Luar Portal Audit):** `ContractDetails.js` (`L331, L343, L344` pada contoh snippet `hardhat.config.js`) dan `ContractInteractor.js` (`L117` pada `JsonRpcProvider` fungsi Read) masih memuat alamat pengembangan lama `http://100.92.191.4:*`.
+- **Status Sanitasi (`2026-12-16`):** Seluruh sisa URL `http://100.92.191.4:*` dan fallback dev telah dibersihkan 100%.

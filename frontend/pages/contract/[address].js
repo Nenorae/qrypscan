@@ -71,28 +71,20 @@ export default function ContractPage({ contract, address }) {
 export async function getServerSideProps(context) {
     const { address } = context.params;
 
-    console.log(`[Frontend SSR] Fetching contract data for address: ${address}`);
-
     if (!address || typeof address !== "string" || !address.startsWith('0x')) {
-        console.log("[Frontend SSR] Invalid address, returning notFound.");
         return { notFound: true };
     }
 
     try {
-        const { data, error, loading } = await client.query({
+        const { data, error } = await client.query({
             query: GET_CONTRACT,
             variables: { address },
             fetchPolicy: 'network-only',
         });
 
-        if (loading) {
-            console.log("[Frontend SSR] Apollo query is loading...");
-        }
         if (error) {
             console.error("[Frontend SSR] Apollo query error:", error);
         }
-        
-        console.log("[Frontend SSR] Data received from API:", data);
 
         return { props: { contract: data ? data.contract : null, address } };
     } catch (error) {

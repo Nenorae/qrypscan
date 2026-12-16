@@ -323,12 +323,22 @@ function ProxyVerificationForm({ proxyAddress }) {
 }
 
 function VerificationInstructions({ address }) {
+    const publicRpcUrl = process.env.NEXT_PUBLIC_BESU_RPC_URL || 'https://besu.nenorae.my.id';
+    const publicVerifyApiUrl =
+        process.env.NEXT_PUBLIC_VERIFY_API_URL ||
+        (process.env.NEXT_PUBLIC_GRAPHQL_API_URL
+            ? process.env.NEXT_PUBLIC_GRAPHQL_API_URL.replace(/\/graphql\/?$/, '/api')
+            : 'https://indexer.nenorae.my.id/api');
+    const publicBrowserUrl = process.env.NEXT_PUBLIC_EXPLORER_URL || 'https://explorer.nenorae.my.id';
+
     const hardhatConfigSnippet = `
 // In hardhat.config.js
 ...
 networks: {
   besu: {
-    url: 'http://100.92.191.4:8545', // URL RPC Node Anda
+    url: process.env.BESU_RPC_URL || '${publicRpcUrl}', // URL RPC Node Besu
+    chainId: 1337,
+    gasPrice: 0,
   },
 },
 etherscan: {
@@ -340,8 +350,8 @@ etherscan: {
       network: 'besu',
       chainId: 1337, // Sesuaikan dengan chainId jaringan Anda
       urls: {
-        apiURL: 'http://100.92.191.4:4000/api', // URL API verifikasi QrypScan Anda
-        browserURL: 'http://100.92.191.4:3000', // URL frontend QrypScan Anda
+        apiURL: '${publicVerifyApiUrl}', // URL API verifikasi QrypScan
+        browserURL: '${publicBrowserUrl}', // URL frontend QrypScan Explorer
       },
     },
   ],

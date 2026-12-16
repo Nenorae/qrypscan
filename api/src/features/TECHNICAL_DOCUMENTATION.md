@@ -67,7 +67,7 @@ Modul telemetri *Single-Pane-of-Glass* (`monitor.schema.js`, `monitor.resolver.j
   - **Pipeline STUCK Detection:** Menandai `isStuck: true` jika `QUEUED` `> 30 detik` atau `SUBMITTED` `> 60 detik`.
 
 ### F. Token (`token/`)
-Menyediakan query `tokenAsset(address: String!): TokenAsset` (`token.schema.js`, `token.resolver.js`, `token.service.js`, `token.model.js`) yang membaca metadata dari tabel `tokens` dan mengecek aset logo `<address>.png` di `api/src/tokenAsset/image/` (`rupiah-digital.png`).
+Menyediakan query `tokenAsset(address: String!): TokenAsset` (`token.schema.js`, `token.resolver.js`, `token.service.js`, `token.model.js`) yang membaca metadata dari tabel `tokens` dan mengecek aset logo `<address>.png` di `api/src/tokenAsset/image/` (`rupiah-digital.png`), dengan dukungan `API_PUBLIC_URL` (contoh `https://indexer.nenorae.my.id`) agar URL gambar valid di balik proxy HTTPS tanpa port `:4000`.
 *(Catatan: Fitur `discoverTokens` dan `getAddressTokenBalances` pada `TOKEN_SERVICES_PLAN.md` belum diimplementasikan.)*
 
 ### G. Transactions (`transactions/`) & Logs (`logs/`)

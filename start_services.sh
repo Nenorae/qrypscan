@@ -26,7 +26,7 @@ sleep 2
 # 2. Jalankan Frontend Explorer
 echo "[2/3] Menjalankan Frontend Next.js (Port 3001)..."
 cd "${DIR}/frontend"
-nohup npx next start -p 3001 -H 0.0.0.0 > "${LOG_DIR}/frontend.log" 2>&1 &
+nohup npx dotenv -e ../.env -- npx next start -p 3001 -H 127.0.0.1 > "${LOG_DIR}/frontend.log" 2>&1 &
 FE_PID=$!
 echo "      Frontend PID: ${FE_PID}"
 
@@ -43,10 +43,14 @@ echo ""
 echo "=========================================="
 echo "✅ Seluruh Layanan QrypScan Telah Aktif!"
 echo "=========================================="
-echo "🌐 URL Akses (Tailscale VPN):"
-echo "   - Explorer Beranda   : http://100.73.28.17:3001"
-echo "   - Portal Audit EzSign: http://100.73.28.17:3001/audits"
-echo "   - GraphQL Playground : http://100.73.28.17:4000/graphql"
+echo "🌐 URL Akses Publik (Cloudflare Tunnel HTTPS):"
+echo "   - Explorer Beranda   : https://explorer.nenorae.my.id"
+echo "   - Portal Audit EzSign: https://explorer.nenorae.my.id/audits"
+echo "   - Monitoring Pipeline: https://explorer.nenorae.my.id/monitor"
+echo "   - GraphQL Endpoint   : https://indexer.nenorae.my.id/graphql"
+echo "🔒 URL Loopback Lokal (Internal Host):"
+echo "   - Frontend Next.js   : http://127.0.0.1:3001"
+echo "   - GraphQL Endpoint   : http://127.0.0.1:4000/graphql"
 echo ""
 echo "📁 File Log:"
 echo "   - ${LOG_DIR}/api.log"
