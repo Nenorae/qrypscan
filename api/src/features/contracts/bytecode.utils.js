@@ -45,17 +45,47 @@ export function analyzeBytecode(bytecode, label) {
 }
 
 /**
+ * Menormalkan byte offset immutableReferences menjadi "00" pada hex string bytecode.
+ * @param {string} hex Bytecode tanpa awalan "0x" dan tanpa metadata.
+ * @param {object} [immutableReferences] Peta immutableReferences dari output solc.
+ * @returns {string}
+ */
+export function maskImmutableReferences(hex, immutableReferences) {
+  if (!immutableReferences || typeof immutableReferences !== "object") {
+    return hex;
+  }
+
+  const chars = hex.split("");
+  for (const refs of Object.values(immutableReferences)) {
+    if (!Array.isArray(refs)) continue;
+    for (const { start, length } of refs) {
+      const hexStart = start * 2;
+      const hexEnd = (start + length) * 2;
+      if (hexStart >= 0 && hexEnd <= chars.length) {
+        for (let i = hexStart; i < hexEnd; i++) {
+          chars[i] = "0";
+        }
+      }
+    }
+  }
+  return chars.join("");
+}
+
+/**
  * Membandingkan bytecode yang di-deploy dengan bytecode hasil kompilasi.
  * @param {string} deployedBytecode Bytecode dari chain (dengan "0x").
  * @param {string} runtimeBytecode Bytecode dari kompilasi (dengan "0x").
+ * @param {object} [immutableReferences] Peta immutableReferences dari output solc.
  * @returns {{isIdentical: boolean, isSubset: boolean, cleanedDeployed: string, cleanedRuntime: string}}
  */
-export function compareBytecode(deployedBytecode, runtimeBytecode) {
+export function compareBytecode(deployedBytecode, runtimeBytecode, immutableReferences = null) {
   logger.info("[bytecode.utils.js] >> compareBytecode");
   console.log("\n=== PERBANDINGAN BYTECODE DETAIL ===");
 
-  const cleanedDeployed = stripMetadata(deployedBytecode.slice(2));
-  const cleanedRuntime = stripMetadata(runtimeBytecode.slice(2));
+  const strippedDeployed = stripMetadata(deployedBytecode.slice(2));
+  const strippedRuntime = stripMetadata(runtimeBytecode.slice(2));
+  const cleanedDeployed = maskImmutableReferences(strippedDeployed, immutableReferences);
+  const cleanedRuntime = maskImmutableReferences(strippedRuntime, immutableReferences);
 
   console.log(`Panjang deployed (clean): ${cleanedDeployed.length}`);
   console.log(`Panjang compiled (clean): ${cleanedRuntime.length}`);

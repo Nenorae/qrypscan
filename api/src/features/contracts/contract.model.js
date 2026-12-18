@@ -133,12 +133,12 @@ export async function getContracts() {
       COALESCE(vc_impl.contract_name, vc_self.contract_name) as contract_name,
       -- Status verifikasi didasarkan pada apakah implementasi (jika proxy) atau diri sendiri terverifikasi
       (CASE 
-        WHEN c.is_proxy THEN vc_impl.is_verified 
+        WHEN c.is_proxy AND c.implementation_address IS NOT NULL THEN vc_impl.is_verified 
         ELSE vc_self.is_verified 
       END) as is_verified
     FROM contracts c
-    LEFT JOIN verified_contracts vc_self ON c.address = vc_self.address AND NOT c.is_proxy
-    LEFT JOIN verified_contracts vc_impl ON c.implementation_address = vc_impl.address AND c.is_proxy
+    LEFT JOIN verified_contracts vc_self ON LOWER(c.address) = LOWER(vc_self.address) AND NOT (c.is_proxy AND c.implementation_address IS NOT NULL)
+    LEFT JOIN verified_contracts vc_impl ON LOWER(c.implementation_address) = LOWER(vc_impl.address) AND c.is_proxy AND c.implementation_address IS NOT NULL
     ORDER BY c.block_number DESC;
   `;
   const res = await pool.query(query);
@@ -246,8 +246,8 @@ export async function saveVerifiedContract(contractData, sourceFiles) {
       contractName,
       compilerVersion,
       abi,
-      optimizationUsed === '1',
-      parseInt(runs) || null,
+      optimizationUsed === true || optimizationUsed === '1' || optimizationUsed === 'true',
+      Number.isFinite(parseInt(runs)) ? parseInt(runs) : null,
       constructorArguments || null,
       evmVersion || 'default'
     ];

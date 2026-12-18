@@ -1,3 +1,7 @@
+import fs from "fs";
+import path from "path";
+import os from "os";
+import { execFileSync } from "child_process";
 import solc from "solc";
 import { debugUtils } from "./verification.utils.js";
 
@@ -101,7 +105,7 @@ export function prepareSolcInput(validatedInput) {
         solcInput = JSON.parse(sourceCodePayload);
 
         debugUtils.logDebug("INI ISI ASLI DARI JSON", {
-          optimizerSettings: solcInput.settings.optimizer,
+          optimizerSettings: solcInput.settings?.optimizer,
         });
 
       } catch (parseError) {
@@ -111,6 +115,14 @@ export function prepareSolcInput(validatedInput) {
 
       solcInput.settings = solcInput.settings || {};
       solcInput.settings.optimizer = solcInput.settings.optimizer || {};
+      solcInput.settings.outputSelection = solcInput.settings.outputSelection || {
+        "*": {
+          "*": ["abi", "evm.bytecode", "evm.deployedBytecode", "metadata"],
+        },
+      };
+      if (!solcInput.settings.evmVersion && evmVersion && evmVersion.toLowerCase() !== "default" && evmVersion.trim() !== "") {
+        solcInput.settings.evmVersion = evmVersion.trim();
+      }
 
       // Set default optimization settings if not provided
       if (solcInput.settings.optimizer.enabled === undefined) {
@@ -172,16 +184,55 @@ export function prepareSolcInput(validatedInput) {
   }
 }
 
-export function compile(solcInput) {
+function findCachedSolcBinary(requestedVersion) {
+  if (!requestedVersion) return null;
+  const match = String(requestedVersion).match(/(\d+\.\d+\.\d+)/);
+  if (!match) return null;
+  const semver = match[1];
+
+  const bundledMatch = solc.version().match(/(\d+\.\d+\.\d+)/);
+  if (bundledMatch && bundledMatch[1] === semver) {
+    return null; // Use bundled solc directly
+  }
+
+  const cacheDir =
+    process.env.SOLC_CACHE_DIR ||
+    path.join(os.homedir(), ".cache", "hardhat-nodejs", "compilers-v2", "linux-amd64");
+
+  if (!fs.existsSync(cacheDir)) return null;
+
+  const prefix = `solc-linux-amd64-v${semver}+`;
+  const entry = fs.readdirSync(cacheDir).find((name) => name.startsWith(prefix) || name === `solc-linux-amd64-v${semver}`);
+  return entry ? path.join(cacheDir, entry) : null;
+}
+
+export function compile(solcInput, compilerVersion) {
   debugUtils.logInfo("[verification.compiler.js] >> compile");
   debugUtils.logStep(3, 6, "Mengkompilasi kode sumber dengan solc");
 
   try {
-    console.log(`🔧 Compiling with solc version: ${solc.version()}`);
+    const cachedBinary = findCachedSolcBinary(compilerVersion);
+    const bundledSemver = solc.version().match(/(\d+\.\d+\.\d+)/)?.[1];
+    const requestedSemver = String(compilerVersion || "").match(/(\d+\.\d+\.\d+)/)?.[1];
+
+    if (requestedSemver && bundledSemver !== requestedSemver && !cachedBinary) {
+      return {
+        success: false,
+        message: `Versi compiler ${compilerVersion} tidak tersedia (terpasang: ${solc.version()}).`,
+      };
+    }
+
+    console.log(`🔧 Compiling with solc: ${cachedBinary ? `${requestedSemver} (${cachedBinary})` : solc.version()}`);
     console.log(`📝 Compiler input preview:`, JSON.stringify(solcInput, null, 2).slice(0, 500) + "...");
 
     const compilationStart = Date.now();
-    const compileResult = solc.compile(JSON.stringify(solcInput));
+    const compileResult = cachedBinary
+      ? execFileSync(cachedBinary, ["--standard-json"], {
+          input: JSON.stringify(solcInput),
+          maxBuffer: 50 * 1024 * 1024,
+          encoding: "utf8",
+        })
+      : solc.compile(JSON.stringify(solcInput));
     const compilationTime = Date.now() - compilationStart;
 
     debugUtils.logInfo(`Kompilasi selesai dalam ${compilationTime}ms`);

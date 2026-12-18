@@ -25,7 +25,7 @@ export async function verify(input) {
     const { solcInput, mainContractName, contractPath } = solcInputResult;
 
     // 4. Compile
-    const compileResult = compile(solcInput);
+    const compileResult = compile(solcInput, compilerVersion);
     if (!compileResult.success) return compileResult;
     const { compiledOutput } = compileResult;
 
@@ -36,7 +36,8 @@ export async function verify(input) {
 
     // 6. Compare bytecode
     const runtimeBytecode = "0x" + contractCompiled.evm.deployedBytecode.object;
-    const comparisonResult = compareBytecodes(deployedBytecode, runtimeBytecode);
+    const immutableReferences = contractCompiled.evm.deployedBytecode.immutableReferences;
+    const comparisonResult = compareBytecodes(deployedBytecode, runtimeBytecode, immutableReferences);
     if (!comparisonResult.success) return comparisonResult; // For try-catch errors during comparison
 
     if (!comparisonResult.isIdentical) {

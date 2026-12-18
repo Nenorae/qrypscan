@@ -39,7 +39,7 @@ export async function getDeployedBytecode(address) {
   }
 }
 
-export function compareBytecodes(deployedBytecode, runtimeBytecode) {
+export function compareBytecodes(deployedBytecode, runtimeBytecode, immutableReferences = null) {
   debugUtils.logInfo("[verification.bytecode.js] >> compareBytecodes");
   debugUtils.logStep(5, 6, "Membandingkan bytecode deployed vs compiled");
 
@@ -50,7 +50,7 @@ export function compareBytecodes(deployedBytecode, runtimeBytecode) {
   analyzeBytecode(runtimeBytecode.slice(2), "COMPILED");
 
   try {
-    const comparisonResult = compare(deployedBytecode, runtimeBytecode);
+    const comparisonResult = compare(deployedBytecode, runtimeBytecode, immutableReferences);
     debugUtils.logDebug("Hasil perbandingan bytecode mentah", comparisonResult);
 
     const { isIdentical } = comparisonResult;
