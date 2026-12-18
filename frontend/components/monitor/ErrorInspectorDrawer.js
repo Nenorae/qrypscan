@@ -25,12 +25,12 @@ const ERROR_STAGE_HINTS = {
   WORKER_VAULT_SIGN: {
     title: "Gagal Tanda Tangan Transaksi KMS (HashiCorp Vault)",
     action: "Periksa status unseal HashiCorp Vault dan masa berlaku AppRole/Root token.",
-    command: "curl -s http://127.0.0.1:8200/v1/sys/health | jq",
+    command: "curl -s ${VAULT_ADDR:-<VAULT_INTERNAL_URL>}/v1/sys/health | jq",
   },
   WORKER_BESU_RPC: {
     title: "Gagal Kirim Transaksi ke Besu RPC",
     action: "Periksa status Besu Node 5 (Port 8545), gas limit blok, atau status pool transaksi.",
-    command: 'curl -s -X POST http://127.0.0.1:8545 -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}\'',
+    command: 'curl -s -X POST ${BESU_RPC_URL:-https://besu.nenorae.my.id} -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}\'',
   },
   WORKER_ABI_ENCODE: {
     title: "Gagal Encoding Calldata ABI Smart Contract",
@@ -39,7 +39,7 @@ const ERROR_STAGE_HINTS = {
   },
   INDEXER_SYNC_ERROR: {
     title: "Gagal Rekonsiliasi Indexer On-Chain",
-    action: "Periksa koneksi WebSocket indexer ke Besu Node 5 (ws://127.0.0.1:8546) dan tabel public.blocks.",
+    action: "Periksa koneksi WebSocket indexer ke Besu Node 5 (BESU_WS_URL) dan tabel public.blocks.",
     command: "tail -n 50 /home/ganen/qrypscan/logs/indexer.log",
   },
 };
